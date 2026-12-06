@@ -791,13 +791,30 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun EkranLogu() {
         Column(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
+            var szukaj by remember { mutableStateOf("") }
+            var bezBlokow by remember { mutableStateOf(false) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { pokazLog = false }) { Text("← Wróć") }
                 Spacer(Modifier.weight(1f))
-                Text("Log", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(end = 8.dp))
+                TextButton(onClick = { udostepnijLog() }) { Text("Wyślij") }
             }
+            OutlinedTextField(
+                value = szukaj, onValueChange = { szukaj = it }, singleLine = true,
+                label = { Text("Szukaj w logu (np. Spotify, 01.12 11:5, Diag)") },
+                trailingIcon = { if (szukaj.isNotEmpty()) TextButton(onClick = { szukaj = "" }) { Text("✕") } },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(Modifier.fillMaxWidth().clickable { bezBlokow = !bezBlokow }, verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = bezBlokow, onCheckedChange = { bezBlokow = it })
+                Text("Ukryj wpisy „blok:” (analiza mowy)", fontSize = 13.sp)
+            }
+            val fraza = szukaj.trim()
+            val widoczne = LogMowy.wpisy.filter { w ->
+                (!bezBlokow || !w.contains(" blok: ")) && (fraza.isEmpty() || w.contains(fraza, ignoreCase = true))
+            }
+            if (fraza.isNotEmpty()) Text("Znaleziono: ${widoczne.size}", style = MaterialTheme.typography.bodySmall)
             LazyColumn(Modifier.fillMaxSize()) {
-                items(LogMowy.wpisy) { w ->
+                items(widoczne) { w ->
                     Text(w, fontSize = 12.sp, lineHeight = 15.sp,
                         color = if (w.contains("| mowa |")) Color(0xFF43A047) else Color.Unspecified)
                 }
@@ -1058,6 +1075,15 @@ class MainActivity : ComponentActivity() {
         stacja = ""
         utwor = ""
         status = "Zatrzymane."
+    }
+
+    /** Cały log jako tekst do wysłania (np. do czatu), zamiast zrzutów ekranu. */
+    private fun udostepnijLog() {
+        val tekst = LogMowy.wpisy.reversed().joinToString("\n")
+        val i = Intent(Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(Intent.EXTRA_SUBJECT, "Log radia")
+            .putExtra(Intent.EXTRA_TEXT, tekst)
+        startActivity(Intent.createChooser(i, "Wyślij log"))
     }
 
     private fun bateria() {
