@@ -1079,7 +1079,7 @@ class MainActivity : ComponentActivity() {
 
     /** Cały log jako tekst do wysłania (np. do czatu), zamiast zrzutów ekranu. */
     private fun udostepnijLog() {
-        val tekst = LogMowy.wpisy.reversed().joinToString("\n")
+        val tekst = LogMowy.wpisy.take(1200).reversed().joinToString("\n")  // ok. 1200 ostatnich (limit wielkości przekazu)
         val i = Intent(Intent.ACTION_SEND).setType("text/plain")
             .putExtra(Intent.EXTRA_SUBJECT, "Log radia")
             .putExtra(Intent.EXTRA_TEXT, tekst)
