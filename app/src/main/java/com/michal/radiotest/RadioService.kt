@@ -1302,7 +1302,7 @@ class RadioService : MediaLibraryService() {
             val am = getSystemService(android.app.ActivityManager::class.java)
             val pr = getSharedPreferences("diag", MODE_PRIVATE)
             val ost = pr.getLong("wyjscie_ms", 0L)
-            val nowe = am.getHistoricalProcessExitReasons(packageName, 0, 5).filter { it.timestamp > ost }
+            val nowe = am.getHistoricalProcessExitReasons(packageName, 0, 15).filter { it.timestamp > ost }
             if (nowe.isEmpty()) return
             pr.edit().putLong("wyjscie_ms", nowe.maxOf { it.timestamp }).apply()
             val f = java.text.SimpleDateFormat("dd.MM HH:mm:ss", java.util.Locale.getDefault())
