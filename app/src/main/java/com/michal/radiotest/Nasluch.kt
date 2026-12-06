@@ -69,7 +69,7 @@ object LogMowy {
         if (plik != null) return
         val f = java.io.File(c.filesDir, "log.txt")
         plik = f
-        val stare = runCatching { f.readLines() }.getOrDefault(emptyList()).takeLast(300)
+        val stare = runCatching { f.readLines() }.getOrDefault(emptyList()).takeLast(3000)
         glowny.post {
             if (wpisy.isEmpty()) wpisy.addAll(stare.reversed())
         }
@@ -81,13 +81,13 @@ object LogMowy {
         Log.i("Radio", linia)
         glowny.post {
             wpisy.add(0, linia)
-            while (wpisy.size > 300) wpisy.removeAt(wpisy.size - 1)
+            while (wpisy.size > 3000) wpisy.removeAt(wpisy.size - 1)
         }
         val f = plik ?: return
         zapis.execute {
             runCatching {
                 f.appendText(linia + "\n")
-                if (f.length() > 200_000) f.writeText(f.readLines().takeLast(300).joinToString("\n", postfix = "\n"))
+                if (f.length() > 600_000) f.writeText(f.readLines().takeLast(3000).joinToString("\n", postfix = "\n"))
             }
         }
     }
