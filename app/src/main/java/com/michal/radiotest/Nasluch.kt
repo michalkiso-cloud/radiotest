@@ -74,6 +74,15 @@ object LogMowy {
             if (wpisy.isEmpty()) wpisy.addAll(stare.reversed())
         }
         if (stare.isNotEmpty()) dodaj("—— aplikacja uruchomiona ponownie ——")
+        // błąd aplikacji: zapis przyczyny w logu (synchronicznie, zanim proces zniknie)
+        val dotychczasowy = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            runCatching {
+                val slad = e.stackTrace.take(4).joinToString(" ← ") { "${it.fileName}:${it.lineNumber}" }
+                f.appendText(fmt.format(Date()) + " BŁĄD APLIKACJI (wątek ${t.name}): $e | $slad\n")
+            }
+            dotychczasowy?.uncaughtException(t, e)
+        }
     }
 
     fun dodaj(tekst: String) {

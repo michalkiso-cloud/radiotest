@@ -536,6 +536,7 @@ class RadioService : MediaLibraryService() {
         super.onCreate()
         LogMowy.init(this)
         LogMowy.dodaj("Usługa radia: start")
+        zglosPoprzednieZamkniecie()
         WifiAuta.zarejestruj(this)
         runCatching {
             getSystemService(android.net.ConnectivityManager::class.java).registerNetworkCallback(
@@ -1292,6 +1293,38 @@ class RadioService : MediaLibraryService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         if (!player.playWhenReady || player.mediaItemCount == 0) stopSelf()
+    }
+
+    /** Diagnoza: dlaczego system zamknął poprzedni proces aplikacji (błąd, brak pamięci, bateria…). */
+    private fun zglosPoprzednieZamkniecie() {
+        if (android.os.Build.VERSION.SDK_INT < 30) return
+        runCatching {
+            val am = getSystemService(android.app.ActivityManager::class.java)
+            val pr = getSharedPreferences("diag", MODE_PRIVATE)
+            val ost = pr.getLong("wyjscie_ms", 0L)
+            val nowe = am.getHistoricalProcessExitReasons(packageName, 0, 5).filter { it.timestamp > ost }
+            if (nowe.isEmpty()) return
+            pr.edit().putLong("wyjscie_ms", nowe.maxOf { it.timestamp }).apply()
+            val f = java.text.SimpleDateFormat("dd.MM HH:mm:ss", java.util.Locale.getDefault())
+            nowe.sortedBy { it.timestamp }.forEach { e ->
+                val powod = when (e.reason) {
+                    android.app.ApplicationExitInfo.REASON_CRASH -> "błąd aplikacji"
+                    android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "błąd natywny (biblioteka)"
+                    android.app.ApplicationExitInfo.REASON_ANR -> "aplikacja nie odpowiadała"
+                    android.app.ApplicationExitInfo.REASON_LOW_MEMORY -> "brak pamięci"
+                    android.app.ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "zbyt duże zużycie zasobów"
+                    android.app.ApplicationExitInfo.REASON_USER_REQUESTED -> "zamknięte przez użytkownika/system"
+                    android.app.ApplicationExitInfo.REASON_USER_STOPPED -> "wymuszone zatrzymanie"
+                    android.app.ApplicationExitInfo.REASON_SIGNALED -> "zabite przez system (sygnał ${e.status})"
+                    android.app.ApplicationExitInfo.REASON_EXIT_SELF -> "zakończone samo"
+                    android.app.ApplicationExitInfo.REASON_FREEZER -> "zamrożone przez system"
+                    android.app.ApplicationExitInfo.REASON_OTHER -> "inny powód systemu"
+                    else -> "powód ${e.reason}"
+                }
+                val opis = e.description?.take(120)?.let { " – $it" } ?: ""
+                LogMowy.dodaj("Diag: poprzednie zamknięcie ${f.format(java.util.Date(e.timestamp))}: $powod$opis")
+            }
+        }
     }
 
     override fun onDestroy() {
