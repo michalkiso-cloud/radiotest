@@ -432,7 +432,7 @@ class RadioService : MediaLibraryService() {
 
     private val sluchacz = object : Player.Listener {
         override fun onPlayerError(error: PlaybackException) {
-            LogMowy.dodaj("Błąd strumienia: ${error.errorCodeName} (próba ${proby + 1})")
+            LogMowy.dodaj("Błąd strumienia: ${error.errorCodeName}")
             wznow()
         }
         override fun onPlaybackSuppressionReasonChanged(reason: Int) {
@@ -440,7 +440,7 @@ class RadioService : MediaLibraryService() {
                 LogMowy.dodaj("Wstrzymane przez system (powód $reason, np. fokus dźwięku)")
         }
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (isPlaying) proby = 0
+            if (isPlaying) { proby = 0; probyZSiecia = 0 }
         }
         override fun onMetadata(metadata: Metadata) {
             for (i in 0 until metadata.length()) {
@@ -848,7 +848,7 @@ class RadioService : MediaLibraryService() {
             .setMediaId(s.id)
             .setMediaMetadata(opis(s))
             .build()
-        proby = 0
+        proby = 0; probyZSiecia = 0
         handler.removeCallbacks(ponow)
         // przenikanie: tylko radio → radio, gdy coś gra; DI.FM → DI.FM nie (jeden strumień naraz)
         val diFm = { a: String? -> a?.contains("di.fm") == true }
@@ -953,7 +953,7 @@ class RadioService : MediaLibraryService() {
 
     private val ponow = Runnable {
         if (player.mediaItemCount > 0 && !trybSpotify) {
-            LogMowy.dodaj("Ponowne łączenie ze stacją (próba $proby)")
+            LogMowy.dodaj("Ponowne łączenie ze stacją")
             player.prepare(); player.play()
             wezFokus()
             nasluchStart()   // nasłuch RMF24 zatrzymał się przy błędzie strumienia
@@ -1155,13 +1155,55 @@ class RadioService : MediaLibraryService() {
         player.repeatMode = Player.REPEAT_MODE_OFF
     }
 
-    /** Zerwany strumień: ponowne próby po 2, 5, 15, 60 i 120 s. */
-    /** Kolejne próby po 2, 5, 15, 60, 120 s, potem co 2 min bez końca (np. długi brak zasięgu). */
+    /** Nieudane próby przy działającym internecie (stacja nie odpowiada). */
+    private var probyZSiecia = 0
+
+    /** Czy telefon ma działający internet (sieć sprawdzona przez system). */
+    private fun jestInternet(): Boolean = runCatching {
+        val cm = getSystemService(android.net.ConnectivityManager::class.java)
+        val k = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        k.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            k.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }.getOrDefault(false)
+
+    /**
+     * Stacja nie gra. Brak internetu: ponawiamy bez końca (2, 5, 15, 60, 120 s, potem co 2 min,
+     * a po powrocie sieci od razu) i nie zmieniamy stacji. Internet jest, a stacja nie odpowiada:
+     * 4 ponowne próby, przy 5. losujemy inną stację.
+     */
     private fun wznow() {
-        val s = WZNOW_ODSTEPY_S[minOf(proby, WZNOW_ODSTEPY_S.size - 1)]
         handler.removeCallbacks(ponow)
+        if (!jestInternet()) {
+            val s = WZNOW_ODSTEPY_S[minOf(proby, WZNOW_ODSTEPY_S.size - 1)]
+            LogMowy.dodaj("Brak internetu: ponowię za $s s (bez zmiany stacji)")
+            handler.postDelayed(ponow, s * 1000)
+            proby++
+            return
+        }
+        probyZSiecia++
+        if (probyZSiecia >= 5) {
+            probyZSiecia = 0; proby = 0
+            LogMowy.dodaj("Internet jest, ale stacja ${obecna?.nazwa ?: ""} nie odpowiada: losuję inną")
+            losujInna()
+            return
+        }
+        val s = WZNOW_ODSTEPY_S[minOf(probyZSiecia - 1, WZNOW_ODSTEPY_S.size - 1)]
+        LogMowy.dodaj("Stacja nie odpowiada (internet jest): próba $probyZSiecia/4 za $s s")
         handler.postDelayed(ponow, s * 1000)
-        proby++
+    }
+
+    /** Nowe losowanie z pominięciem stacji, która nie odpowiada (w trybie auto licznik od zera). */
+    private fun losujInna() {
+        val m = Magazyn(this)
+        val bez = obecna?.id
+        val nowa = wylosuj(m, bez) ?: return
+        val e = prefs.edit().putBoolean("aktywne", true).putInt("los_nr", nrLosu() + 1)
+        if (StanLosowania.trybAuto(this)) e.putString("auto_id", nowa.id).putInt("auto_sek", 0)
+        else e.putString("dzien_data", LocalDate.now().toString()).putString("dzien_id", nowa.id)
+        e.apply()
+        Statystyki.losowanie(this, nowa.nazwa)
+        graj(nowa)
+        if (StanLosowania.trybAuto(this)) Synchro.wyslijAuto()
     }
 
     // ---------- Wyjście z auta ----------
@@ -1267,6 +1309,7 @@ class RadioService : MediaLibraryService() {
                 if (player.playWhenReady && player.mediaItemCount > 0 && !trybSpotify &&
                     (player.playerError != null || player.playbackState == Player.STATE_IDLE)) {
                     LogMowy.dodaj("Internet wrócił, wznawiam strumień")
+                    proby = 0
                     handler.removeCallbacks(ponow)
                     handler.post(ponow)
                 }
@@ -1284,8 +1327,8 @@ class RadioService : MediaLibraryService() {
         if (buforOd == 0L) buforOd = teraz
         else if (teraz - buforOd > 45_000) {
             buforOd = 0L
-            LogMowy.dodaj("Strumień zawieszony od 30 s, łączę ponownie")
-            handler.post(ponow)
+            LogMowy.dodaj("Strumień zawieszony od 45 s")
+            wznow()
         }
     }
 
