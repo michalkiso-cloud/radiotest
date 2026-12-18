@@ -111,7 +111,7 @@ dialog .dol{display:flex;justify-content:flex-end;gap:4px;margin-top:16px}
 <dialog id="okno"></dialog>
 
 <script type="module">
-const WERSJA = "web 1.13.1";
+const WERSJA = "web 1.14";
 const BLOK_S = 20, PROG = 0.25, POTW_MOWA = 3, POTW_MUZYKA = 2, IDX_MOWA = 0, IDX_MUZYKA = 132;
 const COFNIJ_BLOKOW = 1, KONIEC_MOWY_S = 20, TIK_S = 5;
 const ZN_DI = "{KLUCZ_DI}";
@@ -597,12 +597,26 @@ function spOdtwarzacz() {
 document.addEventListener("click", () => { if (spPlayer) spPlayer.activateElement(); }, true);
 // Nowe losowanie (nowy numer U.los.nr) = zawsze świeży losowy start i nowa kolejność.
 // Powrót do ostatniego utworu tylko w ramach tego samego losowania (pauza, stop, ręczny wybór), jak w telefonie 5.3.
-/** Świeżo podłączone urządzenie Spotify bywa przez chwilę „nieznane” (404): przeniesienie odtwarzania z ponawianiem. */
+/** Świeżo podłączone urządzenie Spotify bywa długo „nieznane” (404): czekam do ~25 s, aż Spotify je pokaże
+ *  na liście urządzeń (po id albo po nazwie), i dopiero wtedy przenoszę odtwarzanie. */
 async function spPrzejmij() {
-  for (let i = 0; ; i++) {
-    try { await spApi("/me/player", { method: "PUT", body: JSON.stringify({ device_ids: [spDev], play: false }) }); return; }
-    catch (e) { if (e.status !== 404 || i >= 5) throw e; await czekaj(1000); }
+  const t0 = Date.now(); let ost = null, lista = "";
+  for (let i = 0; Date.now() - t0 < 25000; i++) {
+    try {
+      const d = ((await spApi("/me/player/devices")) || {}).devices || [];
+      lista = d.map(x => x.name).join(", ") || "brak";
+      const moje = d.find(x => x.id === spDev) || d.find(x => x.name === "Radio (przeglądarka)");
+      if (moje) {
+        if (moje.id !== spDev) { dodajLog("Spotify: urządzenie ma inny numer niż podał odtwarzacz – używam tego z listy"); spDev = moje.id; }
+        await spApi("/me/player", { method: "PUT", body: JSON.stringify({ device_ids: [spDev], play: false }) });
+        if (i > 0) dodajLog(`Spotify: urządzenie widoczne po ${Math.round((Date.now() - t0) / 1000)} s`);
+        return;
+      }
+    } catch (e) { ost = e; if (e.status && e.status !== 404 && e.status !== 502 && e.status !== 503) throw e; }
+    await czekaj(i < 5 ? 1000 : 2500);
   }
+  dodajLog("Spotify widzi urządzenia: " + (lista || "?"));
+  throw ost || new Error("Spotify nie widzi odtwarzacza przeglądarki (25 s)");
 }
 async function spGraj() {
   const pl = U.spotify; if (!pl) throw new Error("nie wybrano playlisty");
